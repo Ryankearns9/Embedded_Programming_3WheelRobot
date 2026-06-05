@@ -1,0 +1,17 @@
+../Core/Src/main.c:136:5:main	10
+../Core/Src/main.c:296:6:SystemClock_Config	3
+../Core/Src/main.c:342:13:MX_I2C1_Init	2
+../Core/Src/main.c:376:13:MX_I2C3_Init	2
+../Core/Src/main.c:410:13:MX_TIM2_Init	5
+../Core/Src/main.c:463:13:MX_TIM3_Init	4
+../Core/Src/main.c:511:13:MX_TIM4_Init	3
+../Core/Src/main.c:560:13:MX_TIM5_Init	4
+../Core/Src/main.c:609:13:MX_USART1_UART_Init	2
+../Core/Src/main.c:642:13:MX_USB_OTG_FS_PCD_Init	2
+../Core/Src/main.c:675:13:MX_DMA_Init	1
+../Core/Src/main.c:693:13:MX_GPIO_Init	1
+../Core/Src/main.c:743:6:HAL_TIM_PWM_PulseFinishedCallback	1
+../Core/Src/main.c:749:6:HAL_UART_RxCpltCallback	2
+../Core/Src/main.c:763:6:HAL_UART_ErrorCallback	2
+../Core/Src/main.c:771:6:HAL_TIM_PeriodElapsedCallback	2
+../Core/Src/main.c:785:6:Error_Handler	1
