@@ -315,11 +315,13 @@ int main(void)
 	            switch (cmd)
 	            {
 	                case 'w':
-	                  target_pitch = 0.0; //Lean forward
+	                  target_pitch = 3.0; //Lean forward
+                    pitch_int = 0.0; //Reset Integral
 	              	  break;
 
 	                case 's':
-	              	  target_pitch = 0.0; //Lean backwards
+	              	  target_pitch = -3.0; //Lean backwards
+                    pitch_int = 0.0; //Reset Integral
 	              	  break;
 
 	                case 'a':
