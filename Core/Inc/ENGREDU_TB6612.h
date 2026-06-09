@@ -51,5 +51,7 @@ void TB6612_Left(TB6612_Motor *left, TB6612_Motor *right, int speed);
 //10- Right
 void TB6612_Right(TB6612_Motor *left, TB6612_Motor *right, int speed);
 
+int TB6612_applyDeadband(int speed);
+
 
 #endif /* INC_ENGREDU_TB6612_H_ */

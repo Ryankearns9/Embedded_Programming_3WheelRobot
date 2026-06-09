@@ -65,7 +65,9 @@ void MT6701_Update(MT6701_Handle *h, float dt){
     h->angle_unwrapped += delta; // continuous - good for tracking motion
 
     // 6. Velocity (deg/s)
-    h->velocity_deg_s = delta / dt;
+    float raw_velocity = delta / dt;
+    float v_alpha = 0.3f;
+    h->velocity_deg_s = v_alpha * raw_velocity + (1.0f - v_alpha) * h->velocity_deg_s;
 
     // 7. Low-pass filter
     float alpha = 0.2f;
@@ -83,10 +85,10 @@ void MT6701_Update(MT6701_Handle *h, float dt){
     h->relative_angle = rel; // centered (-180° ↔ +180°) - better for simple control
 
     // 10. Relative (wrapped 0–360)
-    h->relative_angle = h->angle_deg - h->zero_angle;
-
-    if (h->relative_angle < 0) h->relative_angle += 360.0f;
-    if (h->relative_angle >= 360.0f) h->relative_angle -= 360.0f;
+//    h->relative_angle = h->angle_deg - h->zero_angle;
+//
+//    if (h->relative_angle < 0) h->relative_angle += 360.0f;
+//    if (h->relative_angle >= 360.0f) h->relative_angle -= 360.0f;
 
     // Relative continuous (best for advance control)
     h->relative_unwrapped = h->angle_unwrapped - h->zero_angle;  // continuous relative - advance control
@@ -94,6 +96,7 @@ void MT6701_Update(MT6701_Handle *h, float dt){
 
 void MT6701_SetZero(MT6701_Handle *h)
 {
+    MT6701_Update(h, 0.1f);
     h->zero_angle = h->angle_deg;  // reference - calibration
 }
 

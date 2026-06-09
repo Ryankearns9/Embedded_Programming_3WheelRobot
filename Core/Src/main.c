@@ -22,11 +22,14 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>  // snprintf
+#include <stdlib.h> //abs
 
 #include "ENGREDU_WS2812.h"
 #include "TJ_MPU6050.h"
 #include "ENGREDU_TB6612.h"
 #include "ENGREDU_MT6701.h"
+
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -41,6 +44,13 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
+#define MAX_PITCH 24
+#define MAX_VELOCITY 100 
+#define MOTOR_A_FWD 1
+#define MOTOR_B_FWD -1
+#define IMU_UPDATES 10
+#define MOTOR_UPDATES 10
+#define PITCH_ARRAY_LENGTH MOTOR_UPDATES/IMU_UPDATES
 
 /* USER CODE END PM */
 
@@ -61,6 +71,9 @@ PCD_HandleTypeDef hpcd_USB_OTG_FS;
 /* USER CODE BEGIN PV */
 
 uint8_t gTMP = 0;
+float target_dPitch = 0; 
+float d_PitchArray[PITCH_ARRAY_LENGTH];
+int motor_Speed = 0;
 
 // Simple Scheduler
 uint32_t last_led_tick        = 0; // Timestamp of the last LED toggle for blinking
@@ -76,6 +89,7 @@ char gTelemetry[64];
 // MPU6050 + complementary filter
 CompFilter_Def gCompFilter;
 uint32_t last_imu_tick = 0;
+uint32_t last_motor_update = 0;
 
 // TB6612
 
@@ -127,6 +141,10 @@ static void MX_TIM3_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+int comp(const void *a, const void *b) {
+    return (*(int *)a - *(int *)b);
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -153,6 +171,8 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
+  //Issue with brownouts. Adding one second delay to startup to hopefully make that stop
+  HAL_Delay(1000);
 
   /* USER CODE END SysInit */
 
@@ -206,6 +226,10 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  float pitch_error = 0;
+  float target_pitch = 0.0f;
+  float pitch_int = 0.0;
+  float previous_pitch = 0.0;
   while (1)
   {
 	  // TODO
@@ -218,69 +242,101 @@ int main(void)
 		  HAL_GPIO_TogglePin(USER_LED_GPIO_Port, USER_LED_Pin);
 	  }
 
+
 	  // Read IMU and run complementary filter at 100 Hz (10 ms)
 	  if (now - last_imu_tick >= 10)
 	  {
 		  float dt = (now - last_imu_tick) * 0.001f;
 		  last_imu_tick = now;
+
+		  //Control system filter
+		  // 1. Determine how pitch moved over this time period
 		  MPU6050_CompFilter_Update(&gCompFilter, dt);
+		  //2. Get error
+		  pitch_error = target_pitch - gCompFilter.pitch;  // target is 0 degrees (upright);
+		  pitch_int+= pitch_error;
+//          float dt = (now - last_imu_tick) * 0.001f;
+		  last_motor_update = now;
+
+		  //Control system filter
+		  int errorSign = (pitch_error > 0) ? 1 : ((pitch_error < 0) ? -1 : 0);
+		  if (errorSign >0) {
+			  WS2812_SetPixel(0, 30, 0);
+		  }else{
+			  WS2812_SetPixel(30, 0, 0);
+		  }
+
+
+		  //4. Increase or decrease speed by 100% in the direction of error
+		  float Kp = 8.0f;  // P Term
+		  float Ki = 0.10f; // I Term
+		  float Kd = 1.0f;  // D term
+		  float pitch_derive = (previous_pitch - gCompFilter.pitch);
+		  motor_Speed = (int)(Kp*pitch_error+Ki*pitch_int+Kd*pitch_derive);
+		  if (motor_Speed > 100)  motor_Speed = 100;
+		  if (motor_Speed < -100) motor_Speed = -100;
+		  //motor_Speed += errorSign; // Add one in case speed is zero
+
+		  //5. Update Speed
+		  TB6612_Drive(&gMotorA, MOTOR_A_FWD*motor_Speed);
+		  TB6612_Drive(&gMotorB, MOTOR_B_FWD*motor_Speed);
+		  
+		  if (pitch_error > 10) {
+			  pitch_int = 0.0; //We tipped over
+		  }
+		  previous_pitch = gCompFilter.pitch;
+
+
 	  }
 
 	  // Send telemetry data every 100 ms
-	  if (now - last_telemetry_tick >= 100)
-	  {
-		  last_telemetry_tick = now;
+//	  if (now - last_telemetry_tick >= 100)
+//	  {
+//		  last_telemetry_tick = now;
+//
+//		  float speed = encoder.velocity_deg_s;  /* encoder-derived wheel speed */
+//		  float roll  = gCompFilter.roll;  /* side angle */
+//		  int16_t pitch = gCompFilter.pitch;  /* front angle */
+//		  int16_t counter = gTMP;  /* counter */
+//
+//		  int len = snprintf(gTelemetry, sizeof(gTelemetry),
+//							 "$%.2f,%.2f,%d,%d\r\n",
+//							 speed, roll, pitch, counter);
+//		  HAL_UART_Transmit_IT(&huart1, (uint8_t *)gTelemetry, len);
+//
+//		  gTMP = (gTMP + 1) % 20;
+//	  }
 
-	      float speed = encoder.velocity_deg_s;  /* encoder-derived wheel speed */
-	      float roll  = gCompFilter.roll;  /* side angle */
-	      int16_t pitch = gCompFilter.pitch;  /* front angle */
-	      int16_t counter = gTMP;  /* counter */
+	  //Allow for remote control
+	  if (gUART_Cmd != 0)
+	        {
+	          uint8_t cmd = gUART_Cmd;  // snapshot it
+	          gUART_Cmd = 0;             // clear before processing
+	            switch (cmd)
+	            {
+	                case 'w':
+	                  target_pitch = 0.0; //Lean forward
+	              	  break;
 
-	      int len = snprintf(gTelemetry, sizeof(gTelemetry),
-	                         "$%.2f,%.2f,%d,%d\r\n",
-	                         speed, roll, pitch, counter);
-	      HAL_UART_Transmit_IT(&huart1, (uint8_t *)gTelemetry, len);
+	                case 's':
+	              	  target_pitch = 0.0; //Lean backwards
+	              	  break;
 
-	      gTMP = (gTMP + 1) % 20;
-	  }
+	                case 'a':
+	              	  break;
 
-      if (gUART_Cmd != 0)
-      {
-        uint8_t cmd = gUART_Cmd;  // snapshot it
-        gUART_Cmd = 0;             // clear before processing
-          switch (cmd)
-          {
-              case 'w':
-            	  WS2812_SetPixel(30, 0, 0);
-            	  TB6612_Drive(&gMotorA, 30);
-            	  TB6612_Drive(&gMotorB, 30);
-            	  break;
+	                case 'd':
+	              	  break;
 
-              case 's':
-            	  WS2812_SetPixel(0, 30, 0);
-            	  TB6612_Drive(&gMotorA, -30);
-            	  TB6612_Drive(&gMotorB, -30);
-            	  break;
+	                case 'x':
+	                  target_pitch = 0.0; //Stop
+	              	  break;
+	            }
+	        }
 
-              case 'a':
-            	  WS2812_SetPixel(0, 0, 30);
-            	  TB6612_Drive(&gMotorA, 30);
-            	  TB6612_Brake(&gMotorB);
-            	  break;
 
-              case 'd':
-            	  WS2812_SetPixel(30, 30, 0);
-            	  TB6612_Brake(&gMotorA);
-            	  TB6612_Drive(&gMotorB, 30);
-            	  break;
 
-              case 'x':
-            	  WS2812_SetPixel(0, 0, 0);
-            	  TB6612_Brake(&gMotorA);
-            	  TB6612_Brake(&gMotorB);
-            	  break;
-          }
-      }
+
 
     /* USER CODE END WHILE */
 
@@ -772,7 +828,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim){
 	if(htim->Instance == TIM3){
 		// Update Encoder
 		float dt = 0.1f;  // 10Hz
-//		MT6701_Update(&encoder, dt);
+		//MT6701_Update(&encoder, dt);
 	}
 }
 

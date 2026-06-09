@@ -7,6 +7,8 @@
 
 //Header files
 #include "ENGREDU_TB6612.h"
+#include <stdlib.h> //abs
+
 
 //Function Definitions
 //1- Init Function
@@ -87,5 +89,21 @@ void TB6612_Right(TB6612_Motor *left, TB6612_Motor *right, int speed)
     int temp = speed / 2;
     TB6612_Drive(left, temp);
     TB6612_Drive(right, -temp);
+}
+
+int TB6612_applyDeadband(int speed) {
+    if (speed == 0) return 0;
+    
+    int DEADBAND = 0;//11;  // tune this — the minimum PWM that actually moves your motors
+    int MAX = 100;
+    
+    // Map speed (1-100) to (DEADBAND-MAX), preserving sign
+    int sign = (speed > 0) ? 1 : -1;
+    int magnitude = abs(speed);
+    
+    // Scale magnitude from (0-100) to (DEADBAND-MAX)
+    int output = DEADBAND + (magnitude * (MAX - DEADBAND)) / MAX;
+    
+    return sign * output;
 }
 
